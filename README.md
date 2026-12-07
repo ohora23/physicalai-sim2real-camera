@@ -23,11 +23,28 @@ English white paper with figures and videos: [`docs/whitepaper/genesis/index.htm
 |---|---|---|---|
 | MuJoCo | `SimCamera`, `SimCameraBatch` | wraps `mujoco.Renderer`; extra renders for effects that need them | complete: CPU / GPU / batch paths, scene DR, gym wrapper, virtual sensor, calibration and online observer |
 | Genesis | `genesis_bridge.GenesisCamera` | Genesis renders in a kinematic mirror scene (OpenGL rasterizer, or Madrona BatchRenderer with frames kept on the GPU); frames go through `SimCameraBatch(renderer=False)` | window mode, depth, floating base, batched envs (Madrona: 1.1 ms / env at 256 envs), camera-following headlight; validated against MuJoCo ([`docs/genesis.md`](docs/genesis.md)) |
+| Isaac Lab (DexBench, Isaac Lab Arena) | `RealisticImage` observation term, in [dexbench-sim2real-camera](https://github.com/ohora23/dexbench-sim2real-camera) | Isaac Lab's RTX camera renders one frame per policy step; the term feeds it to `SimCameraBatch(renderer=False)` and returns, per environment, the frame a `CameraStream` delivers | noise, vignetting, AE/AWB, gamma, flicker, dirt and frame timing per environment; no motion blur, rolling shutter or distortion (one render per step, no margin). Switched on in DexBench by one environment variable, no benchmark code edited |
 | any other renderer | `SimCameraBatch(model, cam, cfg, n, renderer=False)` | `ingest(i, rgb[, depth], capture_t=...)` per camera, or `accumulate_all` / `ingest_all` + `claim_all` for all cameras at once, with the margin render `H_r x W_r` at `fovy_r` | the entry point the Genesis backend is built on |
 
 The camera itself is described by an MJCF camera in every case (MuJoCo loads it, Genesis loads the same MJCF): its
 pose, `fovy` / `sensorsize` and the scene's `zfar` give the intrinsics, the distortion margin and the depth range, so
 one `CameraConfig` means the same camera in every simulator.
+
+### Isaac Lab and DexBench
+
+[dexbench-sim2real-camera](https://github.com/ohora23/dexbench-sim2real-camera) is the companion repository that
+connects this camera model to Isaac Lab and switches it on in [DexBench](https://github.com/RLWRLD/DexBench), the
+dexterous-manipulation benchmark built on Isaac Lab Arena. Installed in DexBench's Isaac Sim container, one variable
+routes every RGB camera the policy reads through this pipeline, with the same `CameraConfig` presets and the same
+`camera_config.json` that `scripts/calibrate.py` fits from a real camera:
+
+```bash
+DEXBENCH_SIM2REAL_CAMERA=calibrated /isaac-sim/python.sh scripts/evaluation/policy_runner.py ...
+```
+
+The bridge (`isaaclab_bridge.RealisticImage`, `wrap_camera_terms`) also works in any Isaac Lab manager-based
+environment. It lives in its own repository because it depends on Isaac Lab and on Arena internals; the two are
+versioned together: dexbench-sim2real-camera v0.1.0 is tested against this repository's v0.1.1.
 
 ## Why a post-process and not a simulator plugin
 
@@ -291,7 +308,8 @@ the CI (GitHub runners have no GPU or EGL). Hardware the numbers were measured o
 RGB and depth cameras are complete through calibration, the GPU / batch paths, the three-process
 virtual sensor and the online observer with feedback into the config, in MuJoCo. The Genesis backend
 covers the image pipeline, window mode, depth, floating bases, batched envs and a camera-following headlight, and
-agrees with MuJoCo within the numbers above. Planned next: a real recording of the target camera through the
+agrees with MuJoCo within the numbers above. Isaac Lab cameras (DexBench) are covered by the companion repository
+[dexbench-sim2real-camera](https://github.com/ohora23/dexbench-sim2real-camera). Planned next: a real recording of the target camera through the
 observer (D7), carrying the capture timestamp through Axon's `TensorDescriptor`, capacity beyond 16 cameras per
 2 ms tick, real captures of the target camera (lens flare stays out of scope until there is data for it), and
 further simulators through the same `ingest` entry point. The package name is deliberately generic: IMU, LiDAR
